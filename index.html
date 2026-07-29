@@ -43,6 +43,7 @@
     text-transform: lowercase; margin: 0 0 .25rem;
   }
   h1 b { font-weight: 500; color: var(--accent); }
+  h2 { font-size: 1.25rem; font-weight: 400; margin: 0 0 .25rem; }
   .sub { color: var(--mute); font-size: .9rem; margin: 0 0 2rem; }
 
   .grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
@@ -58,9 +59,26 @@
   .lang { display: flex; flex-direction: column; gap: .2rem; }
   .lang small { color: var(--mute); }
 
+  /* Voltar */
+  .voltar {
+    background: none; border: none; padding: 0; margin: 0 0 1.25rem;
+    color: var(--mute); font-size: .85rem;
+  }
+  .voltar:hover { color: var(--accent); transform: none; }
+
+  /* Lista de níveis */
+  .niveis { display: grid; gap: .6rem; margin-bottom: 1.5rem; }
+  .nivel { display: flex; align-items: baseline; gap: .9rem; }
+  .nivel .num {
+    color: var(--accent); font-variant-numeric: tabular-nums;
+    font-size: .8rem; letter-spacing: .08em;
+  }
+  .nivel .txt { flex: 1; }
+  .nivel small { color: var(--mute); font-size: .8rem; }
+
   .bar { height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 1.5rem; }
   .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
-  .meta { display: flex; justify-content: space-between; color: var(--mute); font-size: .8rem; margin-bottom: .5rem; }
+  .meta { display: flex; justify-content: space-between; gap: 1rem; color: var(--mute); font-size: .8rem; margin-bottom: .5rem; }
 
   .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.5rem; }
   .q { margin: 0 0 1rem; font-size: 1.1rem; }
@@ -84,16 +102,57 @@
   .score { font-size: 3rem; font-weight: 200; letter-spacing: -.02em; margin: 0; }
   .row { display: flex; gap: .75rem; margin-top: 1.5rem; flex-wrap: wrap; }
   .row button { flex: 1; text-align: center; min-width: 8rem; }
+
+  /* Referência */
+  .ferramentas { display: flex; gap: .6rem; margin-bottom: 2rem; flex-wrap: wrap; }
+  .procura {
+    flex: 1; min-width: 12rem; font: inherit; color: inherit;
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: .8rem 1rem;
+  }
+  .procura:focus { outline: none; border-color: var(--accent); }
+  .imprimir { white-space: nowrap; }
+  .bloco { margin-bottom: 2.5rem; }
+  .bloco h3 {
+    font-size: .8rem; font-weight: 500; letter-spacing: .1em; text-transform: uppercase;
+    color: var(--accent); margin: 0 0 1rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line);
+  }
+  .termo { margin-bottom: 1.5rem; }
+  .termo dt { font-weight: 500; margin-bottom: .2rem; }
+  .termo dt em { font-style: normal; font-weight: 300; color: var(--mute); font-size: .85rem; }
+  .termo dd { margin: 0 0 .6rem; color: var(--ink); }
+  .termo pre { margin: 0; font-size: .82rem; }
+  .vazio { color: var(--mute); }
+  [hidden] { display: none !important; }
+
+  .print-only { display: none; }
+
+  @media print {
+    :root {
+      --bg: #fff; --card: #fff; --ink: #000; --mute: #555; --line: #ccc; --accent: #000;
+    }
+    body { padding: 0; font-size: 10.5pt; }
+    main { max-width: none; }
+    .no-print { display: none !important; }
+    .print-only { display: block; }
+    .print-only h2 { margin-bottom: .2rem; }
+    .bloco { margin-bottom: 1.2rem; break-inside: auto; }
+    .bloco h3 { break-after: avoid; color: #000; }
+    .termo { break-inside: avoid; margin-bottom: .7rem; }
+    .termo pre { background: #f4f4f4; }
+    a[href]::after { content: ""; }
+  }
 </style>
 </head>
 <body>
 <main id="app"></main>
 
 <script src="questions.js"></script>
+<script src="conceitos.js"></script>
 <script>
 const app = document.getElementById("app");
 const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
-let quiz, perguntas, ordem, i, acertos, respondida;
+let quiz, quizId, nivelAtual, perguntas, ordem, i, acertos, respondida;
 
 // Fisher-Yates. O `sort(() => Math.random() - .5)` é enviesado.
 const baralhar = a => {
@@ -113,15 +172,38 @@ function menu() {
     <div class="grid">${Object.entries(QUIZZES).map(([id, q]) => `
       <button class="lang" data-id="${id}">
         <span>${esc(q.nome)}</span>
-        <small>${q.perguntas.length} perguntas</small>
+        <small>${q.niveis.length} níveis &middot; ${q.perguntas.length} perguntas</small>
       </button>`).join("")}</div>`;
-  app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => comecar(b.dataset.id));
+  app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => niveis(b.dataset.id));
 }
 
-function comecar(id) {
+function niveis(id) {
+  quiz = null;
+  quizId = id;
+  const q = QUIZZES[id];
+  app.innerHTML = `
+    <button class="voltar" id="atras">&larr; linguagens</button>
+    <h2>${esc(q.nome)}</h2>
+    <p class="sub">Escolhe um nível. Sobem de dificuldade de cima para baixo.</p>
+    <div class="niveis">${q.niveis.map((nome, n) => {
+      const total = q.perguntas.filter(p => p.nivel === n).length;
+      return `<button class="nivel" data-n="${n}" ${total ? "" : "disabled"}>
+        <span class="num">${String(n).padStart(2, "0")}</span>
+        <span class="txt">${esc(nome)}<br><small>${total || "sem"} pergunta${total === 1 ? "" : "s"}</small></span>
+      </button>`;
+    }).join("")}</div>
+    <button id="ref" style="width:100%;text-align:center">Conceitos de ${esc(q.nome)} &middot; consulta e PDF</button>`;
+  document.getElementById("atras").onclick = menu;
+  document.getElementById("ref").onclick = () => referencia(id);
+  app.querySelectorAll(".nivel").forEach(b => b.onclick = () => comecar(id, +b.dataset.n));
+}
+
+function comecar(id, nivel) {
   quiz = QUIZZES[id];
+  quizId = id;
+  nivelAtual = nivel;
   // Baralha também as opções: senão a resposta certa cai quase sempre na mesma posição.
-  perguntas = quiz.perguntas.map(p => {
+  perguntas = quiz.perguntas.filter(p => p.nivel === nivel).map(p => {
     const idx = baralhar(p.opcoes.map((_, n) => n));
     return { ...p, opcoes: idx.map(n => p.opcoes[n]), certa: idx.indexOf(p.certa) };
   });
@@ -130,11 +212,13 @@ function comecar(id) {
   pergunta();
 }
 
+const rotulo = () => `${quiz.nome} &middot; ${esc(quiz.niveis[nivelAtual])}`;
+
 function pergunta() {
   respondida = false;
   const p = perguntas[ordem[i]];
   app.innerHTML = `
-    <div class="meta"><span>${esc(quiz.nome)}</span><span>${i + 1} / ${ordem.length}</span></div>
+    <div class="meta"><span>${rotulo()}</span><span>${i + 1} / ${ordem.length}</span></div>
     <div class="bar"><i style="width:${(i / ordem.length) * 100}%"></i></div>
     <div class="card">
       <p class="q">${esc(p.p)}</p>
@@ -161,28 +245,84 @@ function responder(n) {
     <p class="why">${n === p.certa ? "Certo." : "Errado."} ${esc(p.porque)}</p>
     <button class="next">${ultima ? "Ver resultado" : "Seguinte"} &rarr;</button>`;
   const next = app.querySelector(".next");
-  next.onclick = () => (ultima ? (i++, resultado()) : (i++, pergunta()));
+  next.onclick = () => (i++, ultima ? resultado() : pergunta());
   next.focus();
 }
 
 function resultado() {
   const pct = Math.round((acertos / ordem.length) * 100);
+  const proximo = nivelAtual + 1;
+  const temProximo = quiz.perguntas.some(p => p.nivel === proximo);
   app.innerHTML = `
-    <div class="meta"><span>${esc(quiz.nome)}</span><span>concluído</span></div>
+    <div class="meta"><span>${rotulo()}</span><span>concluído</span></div>
     <div class="bar"><i style="width:100%"></i></div>
     <div class="card">
       <p class="score">${pct}%</p>
       <p class="sub" style="margin:0">${acertos} de ${ordem.length} certas.</p>
       <div class="row">
-        <button id="rep">Repetir</button>
-        <button id="voltar">Outra linguagem</button>
+        <button id="rep">Repetir nível</button>
+        ${temProximo && pct >= 60 ? `<button id="prox">Nível seguinte &rarr;</button>` : ""}
+        <button id="voltar">Níveis</button>
       </div>
     </div>`;
-  document.getElementById("rep").onclick = () => comecar(Object.keys(QUIZZES).find(k => QUIZZES[k] === quiz));
-  document.getElementById("voltar").onclick = menu;
+  const id = quizId, nivel = nivelAtual;
+  document.getElementById("rep").onclick = () => comecar(id, nivel);
+  document.getElementById("prox")?.addEventListener("click", () => comecar(id, nivel + 1));
+  document.getElementById("voltar").onclick = () => niveis(id);
 }
 
-// Teclado: 1-4 escolhe, Enter avança
+function referencia(id) {
+  quiz = null;
+  const q = QUIZZES[id];
+  const hoje = new Date().toLocaleDateString("pt-PT");
+  app.innerHTML = `
+    <button class="voltar no-print" id="atras">&larr; ${esc(q.nome)}</button>
+    <div class="print-only">
+      <h2>${esc(q.nome)} &middot; conceitos</h2>
+      <p class="sub">quizzIT &middot; ${hoje}</p>
+    </div>
+    <h2 class="no-print">${esc(q.nome)} &middot; conceitos</h2>
+    <p class="sub no-print">${CONCEITOS[id].flat().length} termos. Imprime para PDF ou pesquisa aqui.</p>
+    <div class="ferramentas no-print">
+      <input class="procura" id="procura" type="search" placeholder="Pesquisar termo, definição ou código&hellip;" autocomplete="off">
+      <button class="imprimir" id="imprimir">Guardar PDF</button>
+    </div>
+    <p class="vazio no-print" id="vazio" hidden>Nenhum termo corresponde.</p>
+    ${CONCEITOS[id].map((itens, n) => `
+      <section class="bloco" data-bloco>
+        <h3>${String(n).padStart(2, "0")} &middot; ${esc(q.niveis[n])}</h3>
+        <dl>${itens.map(c => `
+          <div class="termo">
+            <dt>${esc(c.t)} <em>${esc(c.en)}</em></dt>
+            <dd>${esc(c.d)}</dd>
+            ${c.ex ? `<pre>${esc(c.ex)}</pre>` : ""}
+          </div>`).join("")}</dl>
+      </section>`).join("")}`;
+
+  document.getElementById("atras").onclick = () => niveis(id);
+  document.getElementById("imprimir").onclick = () => window.print();
+
+  const procura = document.getElementById("procura");
+  const vazio = document.getElementById("vazio");
+  procura.oninput = () => {
+    const termo = procura.value.trim().toLowerCase();
+    let visiveis = 0;
+    app.querySelectorAll("[data-bloco]").forEach(bloco => {
+      let noBloco = 0;
+      bloco.querySelectorAll(".termo").forEach(t => {
+        const bate = !termo || t.textContent.toLowerCase().includes(termo);
+        t.hidden = !bate;
+        if (bate) noBloco++;
+      });
+      bloco.hidden = noBloco === 0;
+      visiveis += noBloco;
+    });
+    vazio.hidden = visiveis > 0;
+  };
+  procura.focus();
+}
+
+// Teclado: 1-9 escolhe, Enter avança
 document.addEventListener("keydown", e => {
   if (!quiz) return;
   if (!respondida && /^[1-9]$/.test(e.key)) app.querySelector(`[data-n="${+e.key - 1}"]`)?.click();
