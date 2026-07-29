@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>quizzIT</title>
+<style>
+  :root {
+    --bg: #f7f6f4;
+    --card: #fffefd;
+    --ink: #2e2c2a;
+    --mute: #86807a;
+    --line: #e6e2dd;
+    --accent: #8fa8a0;
+    --ok: #7f9c86;
+    --no: #b58b86;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1b1a19;
+      --card: #232120;
+      --ink: #e8e4e0;
+      --mute: #928c86;
+      --line: #34312f;
+      --accent: #7d968f;
+      --ok: #7f9c86;
+      --no: #b58b86;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem 1.25rem 4rem;
+    background: var(--bg);
+    color: var(--ink);
+    font: 300 clamp(15px, 1.1vw + 12px, 17px)/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 44rem; margin: 0 auto; }
+  h1 {
+    font-size: 1.5rem; font-weight: 300; letter-spacing: .12em;
+    text-transform: lowercase; margin: 0 0 .25rem;
+  }
+  h1 b { font-weight: 500; color: var(--accent); }
+  .sub { color: var(--mute); font-size: .9rem; margin: 0 0 2rem; }
+
+  .grid { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
+  button {
+    font: inherit; color: inherit; text-align: left; cursor: pointer;
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 1rem 1.1rem;
+    transition: border-color .15s, transform .15s, background .15s;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); transform: translateY(-1px); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { cursor: default; }
+  .lang { display: flex; flex-direction: column; gap: .2rem; }
+  .lang small { color: var(--mute); }
+
+  .bar { height: 3px; background: var(--line); border-radius: 3px; overflow: hidden; margin-bottom: 1.5rem; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s ease; }
+  .meta { display: flex; justify-content: space-between; color: var(--mute); font-size: .8rem; margin-bottom: .5rem; }
+
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.5rem; }
+  .q { margin: 0 0 1rem; font-size: 1.1rem; }
+  pre {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+    padding: .9rem 1rem; overflow-x: auto; margin: 0 0 1.25rem;
+    font: 400 .88rem/1.55 ui-monospace, "SF Mono", Consolas, monospace;
+  }
+  .opts { display: grid; gap: .5rem; }
+  .opt { display: flex; gap: .75rem; align-items: baseline; }
+  .opt kbd {
+    font: 400 .7rem/1 ui-monospace, monospace; color: var(--mute);
+    border: 1px solid var(--line); border-radius: 5px; padding: .25rem .4rem;
+  }
+  .opt.certa { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, var(--card)); }
+  .opt.errada { border-color: var(--no); background: color-mix(in srgb, var(--no) 12%, var(--card)); }
+
+  .why { margin: 1.25rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--line); color: var(--mute); font-size: .9rem; }
+  .next { margin-top: 1.25rem; width: 100%; text-align: center; border-color: var(--accent); }
+
+  .score { font-size: 3rem; font-weight: 200; letter-spacing: -.02em; margin: 0; }
+  .row { display: flex; gap: .75rem; margin-top: 1.5rem; flex-wrap: wrap; }
+  .row button { flex: 1; text-align: center; min-width: 8rem; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+
+<script src="questions.js"></script>
+<script>
+const app = document.getElementById("app");
+const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+let quiz, perguntas, ordem, i, acertos, respondida;
+
+// Fisher-Yates. O `sort(() => Math.random() - .5)` é enviesado.
+const baralhar = a => {
+  a = [...a];
+  for (let n = a.length - 1; n > 0; n--) {
+    const j = Math.floor(Math.random() * (n + 1));
+    [a[n], a[j]] = [a[j], a[n]];
+  }
+  return a;
+};
+
+function menu() {
+  quiz = null;
+  app.innerHTML = `
+    <h1>quizz<b>IT</b></h1>
+    <p class="sub">Escolhe uma linguagem.</p>
+    <div class="grid">${Object.entries(QUIZZES).map(([id, q]) => `
+      <button class="lang" data-id="${id}">
+        <span>${esc(q.nome)}</span>
+        <small>${q.perguntas.length} perguntas</small>
+      </button>`).join("")}</div>`;
+  app.querySelectorAll("[data-id]").forEach(b => b.onclick = () => comecar(b.dataset.id));
+}
+
+function comecar(id) {
+  quiz = QUIZZES[id];
+  // Baralha também as opções: senão a resposta certa cai quase sempre na mesma posição.
+  perguntas = quiz.perguntas.map(p => {
+    const idx = baralhar(p.opcoes.map((_, n) => n));
+    return { ...p, opcoes: idx.map(n => p.opcoes[n]), certa: idx.indexOf(p.certa) };
+  });
+  ordem = baralhar(perguntas.map((_, n) => n));
+  i = 0; acertos = 0;
+  pergunta();
+}
+
+function pergunta() {
+  respondida = false;
+  const p = perguntas[ordem[i]];
+  app.innerHTML = `
+    <div class="meta"><span>${esc(quiz.nome)}</span><span>${i + 1} / ${ordem.length}</span></div>
+    <div class="bar"><i style="width:${(i / ordem.length) * 100}%"></i></div>
+    <div class="card">
+      <p class="q">${esc(p.p)}</p>
+      ${p.code ? `<pre>${esc(p.code)}</pre>` : ""}
+      <div class="opts">${p.opcoes.map((o, n) =>
+        `<button class="opt" data-n="${n}"><kbd>${n + 1}</kbd><span>${esc(o)}</span></button>`).join("")}</div>
+      <div id="feedback"></div>
+    </div>`;
+  app.querySelectorAll("[data-n]").forEach(b => b.onclick = () => responder(+b.dataset.n));
+}
+
+function responder(n) {
+  if (respondida) return;
+  respondida = true;
+  const p = perguntas[ordem[i]];
+  if (n === p.certa) acertos++;
+  app.querySelectorAll("[data-n]").forEach(b => {
+    b.disabled = true;
+    if (+b.dataset.n === p.certa) b.classList.add("certa");
+    else if (+b.dataset.n === n) b.classList.add("errada");
+  });
+  const ultima = i === ordem.length - 1;
+  document.getElementById("feedback").innerHTML = `
+    <p class="why">${n === p.certa ? "Certo." : "Errado."} ${esc(p.porque)}</p>
+    <button class="next">${ultima ? "Ver resultado" : "Seguinte"} &rarr;</button>`;
+  const next = app.querySelector(".next");
+  next.onclick = () => (ultima ? (i++, resultado()) : (i++, pergunta()));
+  next.focus();
+}
+
+function resultado() {
+  const pct = Math.round((acertos / ordem.length) * 100);
+  app.innerHTML = `
+    <div class="meta"><span>${esc(quiz.nome)}</span><span>concluído</span></div>
+    <div class="bar"><i style="width:100%"></i></div>
+    <div class="card">
+      <p class="score">${pct}%</p>
+      <p class="sub" style="margin:0">${acertos} de ${ordem.length} certas.</p>
+      <div class="row">
+        <button id="rep">Repetir</button>
+        <button id="voltar">Outra linguagem</button>
+      </div>
+    </div>`;
+  document.getElementById("rep").onclick = () => comecar(Object.keys(QUIZZES).find(k => QUIZZES[k] === quiz));
+  document.getElementById("voltar").onclick = menu;
+}
+
+// Teclado: 1-4 escolhe, Enter avança
+document.addEventListener("keydown", e => {
+  if (!quiz) return;
+  if (!respondida && /^[1-9]$/.test(e.key)) app.querySelector(`[data-n="${+e.key - 1}"]`)?.click();
+  else if (respondida && e.key === "Enter") app.querySelector(".next")?.click();
+});
+
+menu();
+</script>
+</body>
+</html>
